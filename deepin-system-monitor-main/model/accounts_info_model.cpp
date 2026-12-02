@@ -3,10 +3,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "accounts_info_model.h"
-#include "helper.hpp"
 #include "ddlog.h"
 #include <QDBusReply>
 #include <QDBusPendingReply>
+#include <QDBusConnectionInterface>
 #include <QDebug>
 #include <QFile>
 #include <QProcess>
@@ -22,11 +22,69 @@ const QString LoginService = "org.freedesktop.login1";
 const QString LoginPath = "/org/freedesktop/login1";
 const QString LoginInterface = "org.freedesktop.login1.Manager";
 
+namespace {
+
+struct AccountsEndpoint {
+    QString service;
+    QString path;
+    QString interface;
+    QString userInterface;
+    QString controlCenterService;
+    QString controlCenterPath;
+    QString controlCenterInterface;
+    // v23 的 ShowPage 只接受模块名，v20 还需要页面名
+    bool controlCenterShowPageWithPage;
+};
+
+const AccountsEndpoint AccountsEndpointV23 {
+    QStringLiteral("org.deepin.dde.Accounts1"),
+    QStringLiteral("/org/deepin/dde/Accounts1"),
+    QStringLiteral("org.deepin.dde.Accounts1"),
+    QStringLiteral("org.deepin.dde.Accounts1.User"),
+    QStringLiteral("org.deepin.dde.ControlCenter1"),
+    QStringLiteral("/org/deepin/dde/ControlCenter1"),
+    QStringLiteral("org.deepin.dde.ControlCenter1"),
+    false
+};
+
+const AccountsEndpoint AccountsEndpointV20 {
+    QStringLiteral("com.deepin.daemon.Accounts"),
+    QStringLiteral("/com/deepin/daemon/Accounts"),
+    QStringLiteral("com.deepin.daemon.Accounts"),
+    QStringLiteral("com.deepin.daemon.Accounts.User"),
+    QStringLiteral("com.deepin.dde.ControlCenter"),
+    QStringLiteral("/com/deepin/dde/ControlCenter"),
+    QStringLiteral("com.deepin.dde.ControlCenter"),
+    true
+};
+
+bool isAccountsServiceRegistered(const QString &service)
+{
+    QDBusConnectionInterface *bus = QDBusConnection::systemBus().interface();
+    return bus && bus->isServiceRegistered(service).value();
+}
+
+// 部分发行版（如 GXDE）系统版本号已高于 20，但账户服务仍为 v20 接口，
+// 因此以系统总线上实际注册的服务名选择接口，避免取到不存在的服务导致用户列表为空。
+const AccountsEndpoint &accountsEndpoint()
+{
+    static const AccountsEndpoint endpoint = [] {
+        if (isAccountsServiceRegistered(AccountsEndpointV23.service))
+            return AccountsEndpointV23;
+        if (isAccountsServiceRegistered(AccountsEndpointV20.service))
+            return AccountsEndpointV20;
+        return AccountsEndpointV23;
+    }();
+    return endpoint;
+}
+
+} // namespace
+
 AccountsInfoModel::AccountsInfoModel(QObject *parent)
     : QObject(parent)
-    , m_accountsInter(new QDBusInterface(common::systemInfo().AccountsService,
-                                         common::systemInfo().AccountsPath,
-                                         common::systemInfo().AccountsInterface,
+    , m_accountsInter(new QDBusInterface(accountsEndpoint().service,
+                                         accountsEndpoint().path,
+                                         accountsEndpoint().interface,
                                          QDBusConnection::systemBus(), this))
     , m_LoginInter(new QDBusInterface(LoginService, LoginPath, LoginInterface,
                                       QDBusConnection::systemBus(), this))
@@ -43,7 +101,7 @@ AccountsInfoModel::AccountsInfoModel(QObject *parent)
     QStringList userList = m_accountsInter->property("UserList").toStringList();
     updateUserList(userList);
 
-    QDBusConnection::systemBus().connect(common::systemInfo().AccountsService, common::systemInfo().AccountsPath, common::systemInfo().AccountsInterface, "UserListChanged",
+    QDBusConnection::systemBus().connect(accountsEndpoint().service, accountsEndpoint().path, accountsEndpoint().interface, "UserListChanged",
                                          this, SLOT(onUserListChanged(QStringList)));
     QDBusConnection::systemBus().connect(LoginService, LoginPath, LoginInterface, "SessionNew",
                                          this, SLOT(onSessionNew(QString, QDBusObjectPath)));
@@ -84,7 +142,7 @@ void AccountsInfoModel::updateUserList(const QStringList &userPathList)
     m_userMap.clear();
 
     for (QString userPath : userPathList) {
-        QDBusInterface *userDBus = new QDBusInterface(common::systemInfo().AccountsService, userPath, common::systemInfo().UserInterface, QDBusConnection::systemBus(), this);
+        QDBusInterface *userDBus = new QDBusInterface(accountsEndpoint().service, userPath, accountsEndpoint().userInterface, QDBusConnection::systemBus(), this);
         User *newUser = new User;
 
         newUser->setName(userDBus->property("UserName").toString());
@@ -235,15 +293,15 @@ bool AccountsInfoModel::LogoutByUserName(const QString &userName)
 void AccountsInfoModel::EditAccount()
 {
     qCInfo(app) << "Opening account settings";
+    const AccountsEndpoint &endpoint = accountsEndpoint();
     if (!m_controlInter) {
-        m_controlInter = new QDBusInterface(common::systemInfo().ControlCenterService,
-                                            common::systemInfo().ControlCenterPath,
-                                            common::systemInfo().ControlCenterInterface,
+        m_controlInter = new QDBusInterface(endpoint.controlCenterService,
+                                            endpoint.controlCenterPath,
+                                            endpoint.controlCenterInterface,
                                             QDBusConnection::sessionBus(), this);
     }
     if (m_controlInter) {
-        bool version = common::systemInfo().isOldVersion();
-        if (version) {
+        if (endpoint.controlCenterShowPageWithPage) {
             qCInfo(app) << "Using old version interface (v20)";
             m_controlInter->call("ShowPage", "accounts", "Accounts Detail");
         } else {
