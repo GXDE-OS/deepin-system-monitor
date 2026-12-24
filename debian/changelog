@@ -1,3 +1,9 @@
+deepin-system-monitor (6.5.53) unstable; urgency=medium
+
+  * fix: constrain hamburger menu blur to the rounded menu region
+
+ -- shenmo <shenmo@spark-app.store>  Thu, 24 Dec 2026 21:40:00 +0800
+
 deepin-system-monitor (6.5.52) unstable; urgency=medium
 
   * chore: Update version to 6.5.52
