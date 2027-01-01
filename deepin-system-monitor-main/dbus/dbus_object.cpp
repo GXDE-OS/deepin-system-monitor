@@ -64,9 +64,7 @@ void DBusObject::handleWindow()
     internalMutex.lockForRead();
     MainWindow *mw = gApp->mainWindow();
     if (mw) {
-        mw->setWindowState(mw->windowState() & ~Qt::WindowMinimized);
-        mw->raise();
-        mw->activateWindow();
+        mw->raiseWindow();
     }
     internalMutex.unlock();
 }

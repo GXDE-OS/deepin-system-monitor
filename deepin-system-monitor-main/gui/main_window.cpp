@@ -105,6 +105,10 @@ void MainWindow::onBackgroundTaskStateChanged(Application::TaskState state)
 void MainWindow::raiseWindow()
 {
     qCDebug(app) << "raiseWindow";
+    // A window may have been hidden or minimized by the window manager while the
+    // process stayed alive (single-instance). raise()/activateWindow() alone do not
+    // map it again, so bring it back explicitly.
+    showNormal();
     raise();
     activateWindow();
 }
