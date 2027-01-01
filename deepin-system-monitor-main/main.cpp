@@ -176,7 +176,7 @@ int main(int argc, char *argv[])
         QObject::connect(&app,
                          &DApplication::newInstanceStarted,
                          &mw,
-                         &MainWindow::activateWindow);
+                         &MainWindow::raiseWindow);
 
         Dtk::Widget::moveToCenter(&mw);
         qCDebug(DDLog::app) << "Showing main window";
